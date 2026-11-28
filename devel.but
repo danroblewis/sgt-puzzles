@@ -1060,7 +1060,7 @@ divide mouse coordinates by it.)
 
 \b Returning \cw{MOVE_UNUSED} or \cw{MOVE_NO_EFFECT} indicates that no
 action whatsoever occurred in response to the input event; the puzzle
-was not interested in it at all.  The distinction between this is that
+was not interested in it at all.  The distinction between these is that
 \cw{MOVE_NO_EFFECT} implies that the state of the game is what makes
 the event uninteresting, while \cw{MOVE_NO_EFFECT} means that the
 event is intrinsically uninteresting.  For example, a mouse click on

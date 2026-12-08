@@ -1,0 +1,8 @@
+game Solo
+tap 115 75
+shot menu-games.png
+tap 1470 75
+tap 345 75
+shot menu-type.png
+tap 400 600
+shot after-type.png

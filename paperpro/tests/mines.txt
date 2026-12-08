@@ -1,0 +1,6 @@
+game Mines
+tap 810 1150
+shot mines-open.png
+long 1344 1686
+status
+shot mines-flag.png

@@ -1,0 +1,13 @@
+game Pattern
+seed 7
+new
+shot pattern-start.png
+tap 515 863
+long 586 863
+drag 515 934 870 934
+tap 1000 2090
+tap 515 1005
+tap 586 1005
+shot pattern-moves.png
+tap 300 2090
+status

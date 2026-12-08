@@ -943,6 +943,23 @@ void midend_stop_anim(midend *me)
     }
 }
 
+/*
+ * For front ends on slow displays (e-ink): end any move animation and
+ * any completion flash at once, and redraw the final state. Unlike
+ * midend_timer(), this leaves the game's elapsed-time clock alone.
+ */
+void midend_skip_animations(midend *me)
+{
+    bool need_redraw = (me->oldstate || me->anim_time != 0 ||
+                        me->flash_time != 0);
+    if (me->oldstate || me->anim_time != 0)
+        midend_finish_move(me);
+    me->flash_pos = me->flash_time = 0;
+    if (need_redraw)
+        midend_redraw(me);
+    midend_set_timer(me);
+}
+
 void midend_restart_game(midend *me)
 {
     game_state *s;

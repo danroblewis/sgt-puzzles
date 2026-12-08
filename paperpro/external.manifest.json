@@ -1,0 +1,11 @@
+{
+  "name": "Puzzles",
+  "application": "puzzles",
+  "qtfb": true,
+  "aspectRatio": "original",
+  "disablesWindowedMode": true,
+  "environment": {
+    "QT_QPA_PLATFORM": "offscreen",
+    "PUZZLES_SAVE_DIR": "/home/root/.local/share/sgt-puzzles"
+  }
+}

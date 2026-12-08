@@ -1,0 +1,5 @@
+game Solo
+tap 196 1690
+shot solo-selected.png
+long 808 466
+shot solo-pencil-selected.png

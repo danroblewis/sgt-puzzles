@@ -1,0 +1,17 @@
+game Solo
+shot solo-start.png
+# select row 0 col 0, enter 4 (wrong-or-right), then a pencil mark in row 0 col 4
+tap 196 466
+key 3
+long 808 466
+key 1
+key 6
+tap 196 1690
+key 0
+shot solo-moves.png
+status
+undo
+shot solo-undo.png
+solve
+shot solo-solved.png
+status

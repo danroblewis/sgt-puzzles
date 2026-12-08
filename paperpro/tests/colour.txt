@@ -1,0 +1,32 @@
+# Colour mode on the puzzles whose colours matter; then symbols; then grey.
+game Flood
+shot c-flood.png
+game Map
+solve
+shot c-map.png
+game Same Game
+shot c-samegame.png
+game Guess
+shot c-guess.png
+game Net
+shot c-net.png
+game Tents
+solve
+shot c-tents.png
+game Galaxies
+solve
+shot c-galaxies.png
+game Untangle
+shot c-untangle.png
+game Flood
+symbols 1
+shot c-flood-symbols.png
+game Map
+solve
+shot c-map-symbols.png
+game Same Game
+shot c-samegame-symbols.png
+colour 0
+shot c-samegame-grey-symbols.png
+symbols 0
+colour 1

@@ -1,0 +1,80 @@
+game Black Box
+palette
+game Bridges
+palette
+game Cube
+palette
+game Dominosa
+palette
+game Fifteen
+palette
+game Filling
+palette
+game Flip
+palette
+game Flood
+palette
+game Galaxies
+palette
+game Guess
+palette
+game Inertia
+palette
+game Keen
+palette
+game Light Up
+palette
+game Loopy
+palette
+game Magnets
+palette
+game Map
+palette
+game Mines
+palette
+game Mosaic
+palette
+game Net
+palette
+game Netslide
+palette
+game Palisade
+palette
+game Pattern
+palette
+game Pearl
+palette
+game Pegs
+palette
+game Range
+palette
+game Rectangles
+palette
+game Same Game
+palette
+game Signpost
+palette
+game Singles
+palette
+game Sixteen
+palette
+game Slant
+palette
+game Solo
+palette
+game Tents
+palette
+game Towers
+palette
+game Train Tracks
+palette
+game Twiddle
+palette
+game Undead
+palette
+game Unequal
+palette
+game Unruly
+palette
+game Untangle
+palette

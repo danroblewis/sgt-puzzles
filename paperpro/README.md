@@ -4,8 +4,14 @@ A front end for the reMarkable Paper Pro (1620×2160 e-ink, OS 3.29), run by
 [AppLoad](https://github.com/asivery/rm-appload) as an external app with a
 `qtfb` framebuffer. All the puzzles are in one binary (`COMBINED`).
 
-- `paperpro.cpp`: the front end. QPainter draws into the shared framebuffer,
-  in grey (each colour's luminance, with the puzzle background made white).
+- `paperpro.cpp`: the front end. QPainter draws into the shared framebuffer.
+  Colour (default): each puzzle's saturated colours move to the six colours
+  the colour e-ink shows without dithering (`eink.h`); the rest are greys.
+  Grey: each colour's luminance. The puzzle background is white. Symbols
+  hatches each coloured fill with a black pattern per colour. Both are
+  toggles in the bottom row, saved in `$PUZZLES_SAVE_DIR/settings`.
+- `eink.h`: the e-ink palette (red, yellow, green, cyan, blue, magenta),
+  its hatch patterns and symbols. Shared with Tincture.
   No animations or flashes (`midend_skip_animations`, added to `midend.c`).
   Partial e-ink updates per move, a full refresh on a new game or a menu.
 - `qtfb.h`, `qtfb.cpp`: a small client for AppLoad's qtfb socket protocol.

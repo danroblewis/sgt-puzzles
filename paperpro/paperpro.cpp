@@ -3,8 +3,12 @@
  * e-ink), run by AppLoad as an external "qtfb" app.
  *
  * Drawing: QPainter into a QImage that wraps AppLoad's shared-memory
- * framebuffer (RGB888). Everything is drawn in grey: each puzzle colour
- * becomes its luminance, scaled so the puzzle's background is white.
+ * framebuffer (RGB888). In colour mode (the default), each puzzle's
+ * saturated colours are moved to the six colours the colour e-ink shows
+ * without dithering (eink.h), keeping the pure ones where they are; its
+ * near-greys stay grey. In grey mode every colour becomes its
+ * luminance. Either way the puzzle's background is white. "Symbols"
+ * hatches every coloured fill with a black pattern per colour.
  *
  * E-ink: no animations or completion flashes (midend_skip_animations),
  * partial updates of just the changed rectangle after a move, and a
@@ -48,6 +52,7 @@
 #include <sys/stat.h>
 
 #include "qtfb.h"
+#include "eink.h"
 
 extern "C" {
 #include "puzzles.h"
@@ -123,6 +128,9 @@ struct frontend {
     midend *me = nullptr;
     const game *g = nullptr;
     std::vector<QColor> cols;
+    std::vector<int> cslot;        /* each colour's e-ink slot, or -1 */
+    bool colour = true;            /* settings, saved in saveDir/settings */
+    bool symbols = false;
     QRect area;                    /* puzzle on screen */
     key_label *keys = nullptr;
     int nkeys = 0;
@@ -178,13 +186,49 @@ static void add_dirty(frontend *fe, QRect r)
 }
 
 /* ---------------------------------------------------------------------
- * Colours: grey only, the puzzle's background white.
+ * Colours. A colour with little chroma is a grey: its luminance, scaled
+ * so the puzzle's background is white. A saturated colour takes one of
+ * the six e-ink slots (eink.h): closest hue first, so pure red stays
+ * red, and two colours never share a slot. Every other colour (a light
+ * tint, a dark one, one with no free slot within 40 degrees of its hue)
+ * stays the grey it is in grey mode: colour mode changes only what gets
+ * a clean e-ink colour. Grey mode draws every colour as its luminance, as before.
  */
 
 /* Greys chosen for paper, where a game's own colour reads badly. */
 static const struct { const char *game; int index; float grey; } colour_overrides[] = {
     {"Pattern", 4, 0.8f},     /* unknown squares: light, as on paper */
+    {"Loopy", 2, 0.7f},       /* undecided lines: yellow is faint on e-ink */
 };
+static const float CHROMA_MIN = 0.25f;
+
+/* Slots chosen by hand where a puzzle's colours are its pieces: the
+ * colours a game uses first get the clean e-ink colours (slots: 0 red,
+ * 1 yellow, 2 green, 3 cyan, 4 blue, 5 magenta). */
+static const struct { const char *game; int first; int slot[6]; } slot_overrides[] = {
+    /* red, yellow, green, blue, orange, purple */
+    {"Flood", 2, {0, 1, 2, 4, 3, 5}},
+    {"Guess", 6, {0, 1, 2, 4, 3, 5}},
+    /* blue, dark green, red, olive, magenta, teal */
+    {"Same Game", 1, {4, 2, 0, 1, 5, 3}},
+    /* the four map colours: light corners, so marks on them read */
+    {"Map", 2, {1, 3, 5, 2, -1, -1}},
+};
+
+static float hue_of(const float *c)
+{
+    float r = c[0], g = c[1], b = c[2];
+    float mx = std::max(r, std::max(g, b)), mn = std::min(r, std::min(g, b));
+    float d = mx - mn;
+    if (d <= 0) return 0;
+    float h;
+    if (mx == r) h = std::fmod((g - b) / d, 6.0f);
+    else if (mx == g) h = (b - r) / d + 2;
+    else h = (r - g) / d + 4;
+    h *= 60;
+    return h < 0 ? h + 360 : h;
+}
+
 static void make_colours(frontend *fe)
 {
     int n;
@@ -192,9 +236,63 @@ static void make_colours(frontend *fe)
     auto lum = [&](int i) {
         return 0.299f * c[3*i] + 0.587f * c[3*i+1] + 0.114f * c[3*i+2];
     };
+    auto chroma = [&](int i) {
+        return std::max(c[3*i], std::max(c[3*i+1], c[3*i+2])) -
+               std::min(c[3*i], std::min(c[3*i+1], c[3*i+2]));
+    };
     float bg = lum(0);
     if (bg < 0.05f) bg = 1.0f;
     fe->cols.clear();
+    fe->cslot.assign(n, -1);
+
+    /* Slots for the saturated colours, the closest (colour, slot) first. */
+    std::vector<bool> used(eink::NSLOTS, false);
+    std::vector<bool> chromatic(n, false);
+    for (int i = 1; i < n; i++) chromatic[i] = chroma(i) >= CHROMA_MIN;
+    for (auto &o : slot_overrides) {
+        if (strcmp(o.game, fe->g->name)) continue;
+        for (int k = 0; k < 6; k++) {
+            int i = o.first + k;
+            if (i >= n || o.slot[k] < 0) continue;
+            fe->cslot[i] = o.slot[k];
+            chromatic[i] = true;
+            used[o.slot[k]] = true;
+        }
+    }
+    /* Light tints (grass, say) and dark colours (text, mostly) take no
+     * slot: the slot colour would be far lighter or darker than meant. */
+    std::vector<bool> canSlot(n, false);
+    for (int i = 1; i < n; i++) {
+        float mn = std::min(c[3*i], std::min(c[3*i+1], c[3*i+2]));
+        float mx = std::max(c[3*i], std::max(c[3*i+1], c[3*i+2]));
+        canSlot[i] = chromatic[i] && mn < 0.4f && mx >= 0.7f;
+        for (auto &o : colour_overrides)
+            if (!strcmp(o.game, fe->g->name) && o.index == i) canSlot[i] = false;
+    }
+    for (;;) {
+        int bi = -1, bs = -1;
+        float bd = 1e9f;
+        for (int i = 1; i < n; i++) {
+            if (!canSlot[i] || fe->cslot[i] >= 0) continue;
+            float h = hue_of(&c[3*i]);
+            for (int s = 0; s < eink::NSLOTS; s++) {
+                if (used[s]) continue;
+                float d = std::fabs(h - 60.0f * s);
+                d = std::min(d, 360 - d);
+                if (d > 40) continue;      /* no slot near its hue: keep it */
+                d -= chroma(i) * 0.01f;    /* ties: the more saturated */
+                if (d < bd) { bd = d; bi = i; bs = s; }
+            }
+        }
+        if (bi < 0) break;
+        /* Equal colours (a game may repeat one) share the slot. */
+        for (int i = 1; i < n; i++)
+            if (canSlot[i] && fe->cslot[i] < 0 &&
+                c[3*i] == c[3*bi] && c[3*i+1] == c[3*bi+1] && c[3*i+2] == c[3*bi+2])
+                fe->cslot[i] = bs;
+        used[bs] = true;
+    }
+
     for (int i = 0; i < n; i++) {
         float raw = lum(i), l = raw / bg;
         if (l > 1) l = 1;
@@ -204,9 +302,26 @@ static void make_colours(frontend *fe)
         for (auto &o : colour_overrides)
             if (!strcmp(o.game, fe->g->name) && o.index == i) l = o.grey;
         int v = (int)std::lround(l * 15) * 17;   /* 16 e-ink greys */
-        fe->cols.push_back(QColor(v, v, v));
+        QColor q(v, v, v);
+        if (fe->colour && fe->cslot[i] >= 0) q = eink::slotColour(fe->cslot[i]);
+        fe->cols.push_back(q);
     }
     sfree(c);
+}
+
+/* With symbols on, a filled shape of a slotted colour gets its hatch. */
+static void hatch_fill(frontend *fe, int colour, const std::function<void(QPainter *)> &draw)
+{
+    if (!fe->symbols || colour < 0 || colour >= (int)fe->cslot.size() ||
+        fe->cslot[colour] < 0) return;
+    QPainter *p = fe->p;
+    p->save();
+    p->setRenderHint(QPainter::Antialiasing, false);
+    p->setPen(Qt::NoPen);
+    p->setBrush(eink::hatch(fe->cslot[colour]));
+    p->setBrushOrigin(-fe->area.x(), -fe->area.y());
+    draw(p);
+    p->restore();
 }
 
 static QColor col(frontend *fe, int i)
@@ -259,6 +374,7 @@ static void pp_draw_rect(drawing *dr, int x, int y, int w, int h, int colour)
     frontend *fe = FE(dr);
     fe->p->setRenderHint(QPainter::Antialiasing, false);
     fe->p->fillRect(x, y, w, h, col(fe, colour));
+    hatch_fill(fe, colour, [&](QPainter *p) { p->drawRect(x, y, w, h); });
 }
 
 static void pp_draw_line(drawing *dr, int x1, int y1, int x2, int y2, int colour)
@@ -294,6 +410,7 @@ static void pp_draw_polygon(drawing *dr, const int *coords, int n,
         p->setPen(Qt::NoPen);
         p->setBrush(col(fe, fill));
         p->drawPolygon(poly);
+        hatch_fill(fe, fill, [&](QPainter *q) { q->drawPolygon(poly); });
     }
     p->setBrush(Qt::NoBrush);
     p->setPen(QPen(col(fe, outline), 0));
@@ -310,6 +427,10 @@ static void pp_draw_circle(drawing *dr, int cx, int cy, int r,
     if (fill >= 0) p->setBrush(col(fe, fill)); else p->setBrush(Qt::NoBrush);
     p->drawEllipse(QPointF(cx + 0.5, cy + 0.5), r, r);
     p->setBrush(Qt::NoBrush);
+    if (fill >= 0)
+        hatch_fill(fe, fill, [&](QPainter *q) {
+            q->drawEllipse(QPointF(cx + 0.5, cy + 0.5), r - 1, r - 1);
+        });
 }
 
 static void pp_draw_text(drawing *dr, int x, int y, int fonttype, int fontsize,
@@ -584,6 +705,37 @@ static void process(frontend *fe, int x, int y, int button)
     midend_skip_animations(fe->me);
 }
 
+static void save_settings(frontend *fe)
+{
+    if (fe->saveDir.isEmpty()) return;
+    QDir().mkpath(fe->saveDir);
+    QFile f(fe->saveDir + "/settings");
+    if (f.open(QIODevice::WriteOnly))
+        f.write(QString("colour %1\nsymbols %2\n").arg(fe->colour).arg(fe->symbols).toUtf8());
+}
+
+static void load_settings(frontend *fe)
+{
+    if (fe->saveDir.isEmpty()) return;
+    QFile f(fe->saveDir + "/settings");
+    if (!f.open(QIODevice::ReadOnly)) return;
+    for (const QString &line : QString::fromUtf8(f.readAll()).split('\n')) {
+        QStringList kv = line.split(' ', Qt::SkipEmptyParts);
+        if (kv.size() != 2) continue;
+        if (kv[0] == "colour") fe->colour = kv[1].toInt() != 0;
+        if (kv[0] == "symbols") fe->symbols = kv[1].toInt() != 0;
+    }
+}
+
+static void set_colour_options(frontend *fe, bool colour, bool symbols)
+{
+    fe->colour = colour;
+    fe->symbols = symbols;
+    save_settings(fe);
+    make_colours(fe);
+    redraw_all(fe, true);
+}
+
 static void build_game_buttons(frontend *fe)
 {
     fe->buttons.clear();
@@ -631,22 +783,33 @@ static void build_game_buttons(frontend *fe)
         fe->buttons.push_back(b);
     }
 
-    /* The bottom row: what a tap means, and a screen refresh. */
-    Button l, r, ref;
-    l.r = QRect(0, H - MODE_H, W * 3 / 8, MODE_H);
+    /* The bottom row: what a tap means, colour, symbols, a refresh. */
+    Button l, r, colour, sym, ref;
+    l.r = QRect(0, H - MODE_H, W / 4, MODE_H);
     l.label = "Tap = left click";
     l.on = !fe->rightMode;
     l.act = [fe] { fe->rightMode = false; build_game_buttons(fe); redraw_all(fe, false); };
-    r.r = QRect(W * 3 / 8, H - MODE_H, W * 3 / 8, MODE_H);
+    r.r = QRect(W / 4, H - MODE_H, W / 4, MODE_H);
     r.label = "Tap = right click";
     r.on = fe->rightMode;
     r.act = [fe] { fe->rightMode = true; build_game_buttons(fe); redraw_all(fe, false); };
-    ref.r = QRect(W * 6 / 8, H - MODE_H, W - W * 6 / 8, MODE_H);
+    colour.r = QRect(W / 2, H - MODE_H, W / 6, MODE_H);
+    colour.label = "Colour";
+    colour.on = fe->colour;
+    colour.act = [fe] { set_colour_options(fe, !fe->colour, fe->symbols); };
+    sym.r = QRect(W * 4 / 6, H - MODE_H, W / 6, MODE_H);
+    sym.label = "Symbols";
+    sym.on = fe->symbols;
+    sym.act = [fe] { set_colour_options(fe, fe->colour, !fe->symbols); };
+    ref.r = QRect(W * 5 / 6, H - MODE_H, W - W * 5 / 6, MODE_H);
     ref.label = "Refresh";
     ref.act = [fe] { redraw_all(fe, true); };
-    l.fontPx = r.fontPx = ref.fontPx = 40;
+    l.fontPx = r.fontPx = 36;
+    colour.fontPx = sym.fontPx = ref.fontPx = 38;
     fe->buttons.push_back(l);
     fe->buttons.push_back(r);
+    fe->buttons.push_back(colour);
+    fe->buttons.push_back(sym);
     fe->buttons.push_back(ref);
 }
 
@@ -1058,6 +1221,9 @@ static const game *first_game(frontend *fe)
  *   shot FILE          write the screen to OUT/FILE
  *   print              print the game as text, if it can
  *   status             print the state line and the last updates
+ *   colour 0|1         grey or colour mode
+ *   symbols 0|1        hatch patterns on coloured fills
+ *   palette            print the puzzle's colours as drawn, and slots
  */
 static int run_script(frontend *fe, const QString &script, const QString &out)
 {
@@ -1122,6 +1288,15 @@ static int run_script(frontend *fe, const QString &script, const QString &out)
             if (k < 0 || k >= m->n_entries || !m->entries[k].params) { fprintf(stderr, "no preset %d\n", k); return 1; }
             midend_set_params(fe->me, m->entries[k].params);
             do_new_game(fe);
+        } else if (c == "colour" || c == "symbols") {
+            bool on = I(1) != 0;
+            set_colour_options(fe, c == "colour" ? on : fe->colour,
+                               c == "symbols" ? on : fe->symbols);
+        } else if (c == "palette") {
+            for (size_t i = 0; i < fe->cols.size(); i++)
+                printf("palette %s %zu: %s slot %d\n", fe->g->name, i,
+                       qPrintable(fe->cols[i].name()), fe->cslot[i]);
+            continue;
         } else if (c == "shot") {
             flush(fe);
             fe->fb.save(out + "/" + a.value(1));
@@ -1195,6 +1370,7 @@ int main(int argc, char **argv)
     const char *sd = getenv("PUZZLES_SAVE_DIR");
     if (sd) fe->saveDir = QString::fromUtf8(sd);
     else fe->saveDir = QDir::homePath() + "/.local/share/sgt-puzzles";
+    load_settings(fe);
 
     start_game(fe, first_game(fe), true);
     flush(fe);

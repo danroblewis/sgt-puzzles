@@ -65,6 +65,8 @@ class Connection {
     void updatePartial(int x, int y, int w, int h);
     void fullRefresh();
     void setRefreshMode(int mode);
+    /* Say goodbye (MSG_TERMINATE), unmap and close the socket. */
+    void close();
   private:
     void send(const ClientMessage &m);
 };

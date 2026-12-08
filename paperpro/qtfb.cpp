@@ -92,3 +92,15 @@ void Connection::setRefreshMode(int mode)
     m.refreshMode = mode;
     send(m);
 }
+
+void Connection::close()
+{
+    if (fd < 0) return;
+    ClientMessage m = {};
+    m.type = MSG_TERMINATE;
+    send(m);
+    if (shm) munmap(shm, shmSize);
+    shm = nullptr;
+    ::close(fd);
+    fd = -1;
+}

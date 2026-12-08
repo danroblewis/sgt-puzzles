@@ -150,6 +150,7 @@ struct frontend {
     int gbutton = -1;
 
     QString saveDir;
+    bool quit = false;              /* the Quit button: leave the main loop */
     std::vector<QRect> updateLog;   /* test mode: partial updates sent */
 };
 
@@ -766,6 +767,12 @@ static void open_games(frontend *fe)
     close.label = "Close";
     close.act = [fe] { close_menu(fe); };
     fe->buttons.push_back(close);
+    /* Quit: save and exit; AppLoad closes the window when we exit. */
+    Button quit;
+    quit.r = QRect(W - 600, 0, 280, TOOLBAR_H);
+    quit.label = "Quit";
+    quit.act = [fe] { fe->quit = true; };
+    fe->buttons.push_back(quit);
 
     std::vector<int> order;
     for (int i = 0; i < ngameinfo; i++) order.push_back(i);
@@ -1135,6 +1142,11 @@ static int run_script(frontend *fe, const QString &script, const QString &out)
             return 1;
         }
         step();
+        if (fe->quit) {
+            printf("%-28s quit\n", qPrintable(line.left(28)));
+            if (fe->me) save_game(fe);
+            return 0;
+        }
         for (auto &r : fe->updateLog)
             printf("%-28s update %d,%d %dx%d\n", qPrintable(line.left(28)),
                    r.x(), r.y(), r.width(), r.height());
@@ -1209,10 +1221,12 @@ int main(int argc, char **argv)
             }
         }
         if (r < 0) break;                  /* AppLoad closed us */
+        if (fe->quit) break;               /* the Quit button */
         flush_move(fe);
         tick(fe);
         flush(fe);
     }
     if (fe->me) save_game(fe);
+    if (fe->quit) conn.close();            /* tell AppLoad, then exit */
     return 0;
 }

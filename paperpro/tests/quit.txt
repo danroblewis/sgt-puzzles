@@ -1,0 +1,4 @@
+game Solo
+tap 115 75
+shot menu-quit.png
+tap 1160 75

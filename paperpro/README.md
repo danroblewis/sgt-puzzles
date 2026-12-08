@@ -17,6 +17,9 @@ A front end for the reMarkable Paper Pro (1620×2160 e-ink, OS 3.29), run by
 - `fake-appload.py`: a stand-in for AppLoad's qtfb server, to test the
   socket protocol off the tablet.
 
+Quit: Puzzles (top left) → Quit saves the game and exits; AppLoad closes
+the window. AppLoad's swipe down from the top centre works too.
+
 Controls: a tap is a left click, a long press (0.45 s) is a right click, a
 drag is a drag; "Tap = right click" makes every tap a right click. The keys a
 puzzle asks for (digits, Clear, ...) appear as a keypad. Each puzzle's game is
